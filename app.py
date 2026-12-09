@@ -78,6 +78,10 @@ def get_current_user(request: Request):
     return verify_session(request.cookies.get("session_token"))
 
 
+def _safe_json_for_script(obj) -> str:
+    return json.dumps(obj, ensure_ascii=True).replace("</", "<\/")
+
+
 class InvoiceCreatePayload(BaseModel):
     record_id: Optional[int] = None
     template_id: str
@@ -352,7 +356,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <div class="card">
       <h3>الأرشيف المركزي المباشر (جميع المحاسبين)</h3>
       <div class="row">
-        <div><input type="text" id="searchInput" placeholder="بحث برقم الفاتورة أو العميل أو المحاسب..." oninput="renderInvoices()" /></div>
+        <div><input type="text" id="searchInput" placeholder="بحث برقم الفاتورة أو العميل أو المحاسب" oninput="renderInvoices()" /></div>
       </div>
       <div style="overflow-x:auto;">
         <table>
@@ -373,8 +377,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 </div>
 
 <script>
-const TEMPLATES = {{TEMPLATES_JSON}};
-const CLIENTS_MAP = {{CLIENTS_MAP_JSON}};
+const TEMPLATES = {{TEMPLATES_JSON}} || [];
+const CLIENTS_MAP = {{CLIENTS_MAP_JSON}} || {};
 const TODAY_STR = "{{TODAY}}";
 let summaryRows = [];
 let umrahRows = [];
@@ -495,7 +499,7 @@ async function recalcTotal() {
 
 function fileUrl(pathStr) {
   if (!pathStr) return '';
-  const norm = pathStr.replace(/\\\\/g, '/').replace(/\\/g, '/');
+  const norm = pathStr.replace(/\\/g, '/').replace(/\/g, '/');
   const idx = norm.lastIndexOf('/Saved_Invoices/');
   if (idx !== -1) return '/files/' + encodeURIComponent(norm.slice(idx + '/Saved_Invoices/'.length));
   const base = norm.split('/').pop();
@@ -620,7 +624,7 @@ async function saveInvoice(forceDup) {
   });
   const data = await res.json();
   if (res.status === 409) {
-    if (confirm(data.detail + '\\n\\nهل تريد المتابعة والحفظ على أي حال؟')) {
+    if (confirm(data.detail + '\n\nهل تريد المتابعة والحفظ على أي حال؟')) {
       return saveInvoice(true);
     }
     return;
@@ -713,9 +717,8 @@ def index(request: Request):
     client_opts = "".join(
         f'<option value="{c["name"]}"></option>' for c in clients
     )
-    clients_map_json = json.dumps(
-        {c["name"]: c["address"] for c in clients},
-        ensure_ascii=False,
+    clients_map_json = _safe_json_for_script(
+        {c["name"]: c["address"] for c in clients}
     )
     summary_opts = "".join(
         f'<option value="{s}"></option>' for s in DEFAULT_LISTS.get("summary_items", [])
@@ -726,12 +729,11 @@ def index(request: Request):
     transport_opts = "".join(
         f'<option value="{t}"></option>' for t in DEFAULT_LISTS.get("transport_items", [])
     )
-    templates_json = json.dumps(
+    templates_json = _safe_json_for_script(
         [
             {"id": cfg["id"], "label": label, "mode": cfg["mode"]}
             for label, cfg in TEMPLATES_CATALOG.items()
-        ],
-        ensure_ascii=False,
+        ]
     )
 
     _, pdf_engine = check_pdf_converter_status()
