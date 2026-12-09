@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import os
 import hmac
+import json
 import base64
 import hashlib
 import datetime
@@ -98,6 +99,16 @@ class UserCreatePayload(BaseModel):
     role: str = "accountant"
 
 
+class ClientUpsertPayload(BaseModel):
+    name: str
+    address: str = "MAKKAH"
+
+
+class ItemAddPayload(BaseModel):
+    category: str  # "summary" | "umrah" | "transport"
+    value: str
+
+
 LOGIN_HTML = """<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -149,16 +160,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   .btn-danger { background:#dc2626; color:#fff; }
   .btn-cyan { background:#0284c7; color:#fff; }
   .btn-light { background:#f1f5f9; color:#0f172a; }
-  .container { max-width:1320px; margin:18px auto; padding:0 16px; }
+  .container { max-width:1360px; margin:18px auto; padding:0 16px; }
   .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-bottom:14px; }
   .stat-card { background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:12px 16px; }
   .stat-title { font-size:12px; color:#64748b; font-weight:bold; }
   .stat-val { font-size:17px; color:#0f2557; font-weight:bold; margin-top:4px; }
-  .grid { display:grid; grid-template-columns: 1.15fr 1fr; gap:16px; }
+  .grid { display:grid; grid-template-columns: 1.2fr 1fr; gap:16px; }
   @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
   .card { background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:16px; margin-bottom:14px; }
   .card h3 { margin:0 0 12px; color:#0f2557; font-size:15px; border-bottom:1px solid #e2e8f0; padding-bottom:8px; }
-  .row { display:grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap:10px; margin-bottom:10px; }
+  .row { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:10px; }
   label { display:block; font-size:12px; font-weight:bold; color:#475569; margin-bottom:4px; }
   input, select { width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:13px; }
   table { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; }
@@ -169,6 +180,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   .tafqeet { font-size:12px; color:#0d9488; font-weight:bold; margin-top:4px; }
   .badge { background:#e0f2fe; color:#0369a1; padding:2px 8px; border-radius:99px; font-size:11px; }
   .file-links { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
+  .hint { font-size:11px; color:#64748b; margin-top:4px; }
 </style>
 </head>
 <body>
@@ -231,7 +243,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <h3>بنود الفاتورة الإجمالية</h3>
         <div class="row">
           <div>
-            <label>الشرح / البيان</label>
+            <label>الشرح / البيان (صنف جاهز أو مخصص)</label>
             <input type="text" id="s_desc" list="summary_datalist" placeholder="مثال: قيمة خدمات عمرة ونقل" />
             <datalist id="summary_datalist">{{SUMMARY_OPTIONS}}</datalist>
           </div>
@@ -252,7 +264,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="card" id="detailedSection" style="display:none;">
         <h3>خدمات العمرة (Umrah SERVICES)</h3>
         <div class="row">
-          <div><label>Item</label><input type="text" id="u_item" /></div>
+          <div>
+            <label>Item / الصنف</label>
+            <input type="text" id="u_item" list="umrah_datalist" placeholder="اختر أو اكتب صنف العمرة" />
+            <datalist id="umrah_datalist">{{UMRAH_OPTIONS}}</datalist>
+          </div>
           <div><label>TYPE</label><input type="text" id="u_type" value="VISA" /></div>
           <div><label>PAX</label><input type="number" step="any" id="u_pax" value="1" /></div>
           <div><label>PRICE</label><input type="number" step="any" id="u_price" /></div>
@@ -265,7 +281,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
         <h3 style="margin-top:16px;">خدمات النقل (TRANSPORTATION)</h3>
         <div class="row">
-          <div><label>SERVICE</label><input type="text" id="t_service" /></div>
+          <div>
+            <label>SERVICE / خط النقل</label>
+            <input type="text" id="t_service" list="transport_datalist" placeholder="اختر أو اكتب خدمة النقل" />
+            <datalist id="transport_datalist">{{TRANSPORT_OPTIONS}}</datalist>
+          </div>
           <div><label>VEHICLE</label><input type="text" id="t_vehicle" value="BUS" /></div>
           <div><label>QTY</label><input type="number" step="any" id="t_qty" value="1" /></div>
           <div><label>PRICE</label><input type="number" step="any" id="t_price" /></div>
@@ -285,6 +305,44 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary" onclick="saveInvoice(false)">حفظ وتوليد الفاتورة (Word / PDF)</button>
           <button class="btn btn-light" onclick="resetForm()">فاتورة جديدة</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>إدارة العملاء والأصناف الجاهزة</h3>
+        <div class="row">
+          <div>
+            <label>اسم العميل</label>
+            <input type="text" id="m_client_name" placeholder="اسم الشركة أو العميل" />
+          </div>
+          <div>
+            <label>الدولة / العنوان</label>
+            <input type="text" id="m_client_addr" value="MAKKAH" />
+          </div>
+          <div style="display:flex;align-items:flex-end;">
+            <button class="btn btn-teal" onclick="saveClientItem()">حفظ / تحديث عميل</button>
+          </div>
+        </div>
+        <div class="hint">يتم حفظ العميل تلقائياً عند إصدار فاتورة أيضاً، ويمكن إضافته أو تعديل عنوانه من هنا.</div>
+
+        <hr style="border:0;border-top:1px solid #e2e8f0;margin:14px 0;" />
+
+        <div class="row">
+          <div>
+            <label>تصنيف الصنف الجاهز</label>
+            <select id="m_item_cat">
+              <option value="summary">بنود الفاتورة الإجمالية</option>
+              <option value="umrah">خدمات العمرة (Item)</option>
+              <option value="transport">خدمات النقل (SERVICE)</option>
+            </select>
+          </div>
+          <div>
+            <label>اسم الصنف / البيان الجديد</label>
+            <input type="text" id="m_item_val" placeholder="مثال: نقل مكة - المدينة" />
+          </div>
+          <div style="display:flex;align-items:flex-end;">
+            <button class="btn btn-primary" onclick="addCatalogItem()">+ إضافة صنف للقائمة</button>
+          </div>
         </div>
       </div>
 
@@ -331,7 +389,9 @@ function autoFillAddress() {
 }
 
 function currentMode() {
-  const tpl = TEMPLATES.find(t => t.id === document.getElementById('template_id').value);
+  const sel = document.getElementById('template_id');
+  if (!sel || !sel.value) return 'summary';
+  const tpl = TEMPLATES.find(t => t.id === sel.value);
   return tpl ? tpl.mode : 'summary';
 }
 
@@ -357,7 +417,7 @@ function renderSummary() {
   tb.innerHTML = summaryRows.map((r, i) => `
     <tr>
       <td>${r.description}</td>
-      <td>${r.amount.toFixed(2)}</td>
+      <td>${Number(r.amount).toFixed(2)}</td>
       <td><button class="btn btn-danger" onclick="summaryRows.splice(${i},1);renderSummary()">×</button></td>
     </tr>
   `).join('');
@@ -379,7 +439,7 @@ function addUmrahRow() {
 function renderUmrah() {
   document.getElementById('u_tbody').innerHTML = umrahRows.map((r, i) => `
     <tr>
-      <td>${r.item}</td><td>${r.type}</td><td>${r.pax}</td><td>${r.price.toFixed(2)}</td><td>${r.amount.toFixed(2)}</td>
+      <td>${r.item}</td><td>${r.type}</td><td>${r.pax}</td><td>${Number(r.price).toFixed(2)}</td><td>${Number(r.amount).toFixed(2)}</td>
       <td><button class="btn btn-danger" onclick="umrahRows.splice(${i},1);renderUmrah()">×</button></td>
     </tr>
   `).join('');
@@ -401,11 +461,16 @@ function addTransportRow() {
 function renderTransport() {
   document.getElementById('t_tbody').innerHTML = transportRows.map((r, i) => `
     <tr>
-      <td>${r.service}</td><td>${r.vehicle}</td><td>${r.qty}</td><td>${r.price.toFixed(2)}</td><td>${r.amount.toFixed(2)}</td>
+      <td>${r.service}</td><td>${r.vehicle}</td><td>${r.qty}</td><td>${Number(r.price).toFixed(2)}</td><td>${Number(r.amount).toFixed(2)}</td>
       <td><button class="btn btn-danger" onclick="transportRows.splice(${i},1);renderTransport()">×</button></td>
     </tr>
   `).join('');
   recalcTotal();
+}
+
+function fallbackWords(amount) {
+  const num = Number(amount || 0);
+  return `Total: ${num.toFixed(2)} SAR`;
 }
 
 async function recalcTotal() {
@@ -417,14 +482,20 @@ async function recalcTotal() {
             transportRows.reduce((acc, r) => acc + Number(r.amount || 0), 0);
   }
   document.getElementById('grandTotalText').innerText = `الإجمالي: ${total.toFixed(2)} SAR`;
-  const res = await fetch(`/api/tafqeet?amount=${encodeURIComponent(total)}`);
-  const data = await res.json();
-  document.getElementById('tafqeetText').innerText = data.words;
+  try {
+    const res = await fetch(`/api/tafqeet?amount=${encodeURIComponent(total)}`);
+    if (res.ok) {
+      const data = await res.json();
+      document.getElementById('tafqeetText').innerText = data.words || fallbackWords(total);
+      return;
+    }
+  } catch (e) {}
+  document.getElementById('tafqeetText').innerText = fallbackWords(total);
 }
 
 function fileUrl(pathStr) {
   if (!pathStr) return '';
-  const norm = pathStr.replace(/\\/g, '/');
+  const norm = pathStr.replace(/\\\\/g, '/').replace(/\\/g, '/');
   const idx = norm.lastIndexOf('/Saved_Invoices/');
   if (idx !== -1) return '/files/' + encodeURIComponent(norm.slice(idx + '/Saved_Invoices/'.length));
   const base = norm.split('/').pop();
@@ -446,17 +517,24 @@ function updateStats() {
 }
 
 async function loadMetaAndInvoices() {
-  const [nextRes, invRes] = await Promise.all([
-    fetch('/api/next-number'),
-    fetch('/api/invoices')
-  ]);
-  const nextData = await nextRes.json();
-  if (!document.getElementById('record_id').value) {
-    document.getElementById('inv_no').value = nextData.next_no;
-  }
-  allInvoices = await invRes.json();
-  updateStats();
-  renderInvoices();
+  try {
+    const [nextRes, invRes] = await Promise.all([
+      fetch('/api/next-number'),
+      fetch('/api/invoices')
+    ]);
+    if (nextRes.ok) {
+      const nextData = await nextRes.json();
+      const invNoEl = document.getElementById('inv_no');
+      if (!document.getElementById('record_id').value && invNoEl && !invNoEl.value) {
+        invNoEl.value = nextData.next_no;
+      }
+    }
+    if (invRes.ok) {
+      allInvoices = await invRes.json();
+      updateStats();
+      renderInvoices();
+    }
+  } catch (e) {}
 }
 
 function renderInvoices() {
@@ -511,6 +589,7 @@ async function editInvoice(id) {
 
 function resetForm() {
   document.getElementById('record_id').value = '';
+  document.getElementById('inv_no').value = '';
   document.getElementById('formTitle').innerText = 'إصدار فاتورة جديدة (مشتركة لجميع الفروع)';
   document.getElementById('customer').value = '';
   document.getElementById('visa_note').value = '';
@@ -541,7 +620,7 @@ async function saveInvoice(forceDup) {
   });
   const data = await res.json();
   if (res.status === 409) {
-    if (confirm(data.detail + '\n\nهل تريد المتابعة والحفظ على أي حال؟')) {
+    if (confirm(data.detail + '\\n\\nهل تريد المتابعة والحفظ على أي حال؟')) {
       return saveInvoice(true);
     }
     return;
@@ -549,6 +628,50 @@ async function saveInvoice(forceDup) {
   if (!res.ok) return alert(data.detail || 'حدث خطأ أثناء الحفظ');
   alert(`تم حفظ الفاتورة رقم #${payload.inv_no} بنجاح!`);
   resetForm();
+}
+
+async function saveClientItem() {
+  const name = document.getElementById('m_client_name').value.trim();
+  const address = document.getElementById('m_client_addr').value.trim() || 'MAKKAH';
+  if (!name) return alert('يرجى إدخال اسم العميل');
+  const res = await fetch('/api/clients', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, address })
+  });
+  const data = await res.json();
+  if (!res.ok) return alert(data.detail || 'تعذر حفظ العميل');
+  CLIENTS_MAP[name] = address;
+  const dl = document.getElementById('clients_datalist');
+  if (![...dl.options].some(o => o.value === name)) {
+    const opt = document.createElement('option');
+    opt.value = name;
+    dl.appendChild(opt);
+  }
+  document.getElementById('m_client_name').value = '';
+  alert('تم حفظ بيانات العميل بنجاح');
+}
+
+async function addCatalogItem() {
+  const category = document.getElementById('m_item_cat').value;
+  const value = document.getElementById('m_item_val').value.trim();
+  if (!value) return alert('يرجى إدخال اسم الصنف أو البيان');
+  const res = await fetch('/api/items', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category, value })
+  });
+  const data = await res.json();
+  if (!res.ok) return alert(data.detail || 'تعذر إضافة الصنف');
+  const listId = category === 'umrah' ? 'umrah_datalist' : (category === 'transport' ? 'transport_datalist' : 'summary_datalist');
+  const dl = document.getElementById(listId);
+  if (dl && ![...dl.options].some(o => o.value === value)) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    dl.appendChild(opt);
+  }
+  document.getElementById('m_item_val').value = '';
+  alert('تمت إضافة الصنف إلى القائمة بنجاح');
 }
 
 async function createAccountant() {
@@ -590,16 +713,26 @@ def index(request: Request):
     client_opts = "".join(
         f'<option value="{c["name"]}"></option>' for c in clients
     )
-    clients_map_json = "{" + ",".join(
-        f'"{c["name"]}":"{c["address"]}"' for c in clients
-    ) + "}"
+    clients_map_json = json.dumps(
+        {c["name"]: c["address"] for c in clients},
+        ensure_ascii=False,
+    )
     summary_opts = "".join(
         f'<option value="{s}"></option>' for s in DEFAULT_LISTS.get("summary_items", [])
     )
-    templates_json = "[" + ",".join(
-        f'{{"id":"{cfg["id"]}","label":"{label}","mode":"{cfg["mode"]}"}}'
-        for label, cfg in TEMPLATES_CATALOG.items()
-    ) + "]"
+    umrah_opts = "".join(
+        f'<option value="{u}"></option>' for u in DEFAULT_LISTS.get("umrah_items", [])
+    )
+    transport_opts = "".join(
+        f'<option value="{t}"></option>' for t in DEFAULT_LISTS.get("transport_items", [])
+    )
+    templates_json = json.dumps(
+        [
+            {"id": cfg["id"], "label": label, "mode": cfg["mode"]}
+            for label, cfg in TEMPLATES_CATALOG.items()
+        ],
+        ensure_ascii=False,
+    )
 
     _, pdf_engine = check_pdf_converter_status()
     admin_panel = ""
@@ -633,6 +766,8 @@ def index(request: Request):
         .replace("{{CLIENT_OPTIONS}}", client_opts)
         .replace("{{CLIENTS_MAP_JSON}}", clients_map_json)
         .replace("{{SUMMARY_OPTIONS}}", summary_opts)
+        .replace("{{UMRAH_OPTIONS}}", umrah_opts)
+        .replace("{{TRANSPORT_OPTIONS}}", transport_opts)
         .replace("{{TEMPLATES_JSON}}", templates_json)
         .replace("{{ADMIN_PANEL}}", admin_panel)
         .replace("{{TODAY}}", datetime.date.today().strftime("%d-%m-%Y"))
@@ -687,6 +822,39 @@ def api_get_invoice(rec_id: int, request: Request):
     if not rec:
         raise HTTPException(status_code=404)
     return JSONResponse(rec)
+
+
+@app.post("/api/clients")
+def api_upsert_client(payload: ClientUpsertPayload, request: Request):
+    if not get_current_user(request):
+        raise HTTPException(status_code=401)
+    name = payload.name.strip()
+    address = payload.address.strip() or "MAKKAH"
+    if not name:
+        raise HTTPException(status_code=400, detail="اسم العميل مطلوب")
+    db.upsert_client(name, address)
+    return JSONResponse({"ok": True, "name": name, "address": address})
+
+
+@app.post("/api/items")
+def api_add_item(payload: ItemAddPayload, request: Request):
+    if not get_current_user(request):
+        raise HTTPException(status_code=401)
+    val = payload.value.strip()
+    if not val:
+        raise HTTPException(status_code=400, detail="اسم الصنف مطلوب")
+    key_map = {
+        "summary": "summary_items",
+        "umrah": "umrah_items",
+        "transport": "transport_items",
+    }
+    list_key = key_map.get(payload.category)
+    if not list_key:
+        raise HTTPException(status_code=400, detail="تصنيف غير صالح")
+    items = DEFAULT_LISTS.setdefault(list_key, [])
+    if val not in items:
+        items.append(val)
+    return JSONResponse({"ok": True, "category": payload.category, "value": val})
 
 
 @app.post("/api/users")
