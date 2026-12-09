@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import os
 import hmac
+import base64
 import hashlib
 import datetime
 from typing import List, Optional
@@ -46,8 +47,9 @@ def _find_template_by_id(template_id: str):
 
 
 def sign_session(payload: str) -> str:
-    sig = hmac.new(SECRET_KEY.encode(), payload.encode(), hashlib.sha256).hexdigest()
-    return f"{payload}|{sig}"
+    encoded_payload = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii")
+    sig = hmac.new(SECRET_KEY.encode("utf-8"), encoded_payload.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{encoded_payload}|{sig}"
 
 
 def verify_session(token: Optional[str]):
@@ -56,10 +58,15 @@ def verify_session(token: Optional[str]):
     parts = token.rsplit("|", 1)
     if len(parts) != 2:
         return None
-    payload, sig = parts
-    expected = hmac.new(SECRET_KEY.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    encoded_payload, sig = parts
+    expected = hmac.new(SECRET_KEY.encode("utf-8"), encoded_payload.encode("ascii"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, expected):
         return None
+    try:
+        padded = encoded_payload + "=" * (-len(encoded_payload) % 4)
+        payload = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+    except Exception:
+        payload = encoded_payload
     user_parts = payload.split("::", 2)
     if len(user_parts) != 3:
         return None
