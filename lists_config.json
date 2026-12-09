@@ -1,0 +1,37 @@
+{
+  "umrah_types": [
+    "VISA",
+    "VISA RE ENTRY"
+  ],
+  "transport_vehicles": [
+    "BUS",
+    "BUS VIP",
+    "MERCEDES",
+    "FORD",
+    "STARIA",
+    "GMS",
+    "HIACE",
+    "COASTER"
+  ],
+  "summary_items": [
+    "4800000",
+    "قيمة خدمات عمرة ونقل",
+    "خدمات عمرة متكاملة",
+    "خدمات نقل وحجوزات",
+    "إقامة فندقية وخدمات عمرة"
+  ],
+  "countries": [
+    "MAKKAH",
+    "SAUDI ARABIA",
+    "INDONESIA",
+    "EGYPT",
+    "MALAYSIA",
+    "TURKEY",
+    "PAKISTAN",
+    "INDIA",
+    "ALGERIA",
+    "MOROCCO",
+    "IRAQ",
+    "JORDAN"
+  ]
+}
